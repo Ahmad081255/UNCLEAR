@@ -3,6 +3,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import fs from 'node:fs';
 import path from 'node:path';
 import { getDb, type AppDatabase } from './server/db.ts';
+import { getMailerStatus } from './server/mailer.ts';
 import { registerApiRoutes } from './server/routes.ts';
 import { seedDatabase } from './server/seed.ts';
 
@@ -60,11 +61,15 @@ async function startServer() {
   }
 
   app.listen(port, '0.0.0.0', () => {
+    const mailer = getMailerStatus();
     console.log(`UniClear server listening on http://0.0.0.0:${port}`);
+    console.log(`[Mailer] ${mailer.transport}`);
   });
 }
 
-const isTestRunner = process.env.NODE_ENV === 'test' || process.argv.some((a) => a.includes('test'));
+const isTestRunner =
+  process.env.NODE_ENV === 'test' ||
+  process.argv.some((a) => a === '--test' || /(?:^|[\\/])tests[\\/]|\.test\.[cm]?[jt]s$/i.test(a));
 if (!isTestRunner) {
   startServer().catch((err) => {
     console.error('Failed to start server:', err);

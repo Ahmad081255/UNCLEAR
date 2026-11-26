@@ -54,8 +54,9 @@ function getSmtpConfig() {
   }
 
   const user = process.env.SMTP_USER?.trim() || '';
-  const pass = process.env.SMTP_PASS?.trim() || '';
-  const host = process.env.SMTP_HOST?.trim() || (user && pass ? 'smtp.gmail.com' : '');
+  const rawPass = process.env.SMTP_PASS?.trim() || '';
+  const host = process.env.SMTP_HOST?.trim() || (user && rawPass ? 'smtp.gmail.com' : '');
+  const pass = host.toLowerCase().includes('gmail') ? rawPass.replace(/\s+/g, '') : rawPass;
 
   if (!host || !user || !pass) {
     return null;
@@ -125,7 +126,12 @@ function getTransporter(cfg: NonNullable<ReturnType<typeof getSmtpConfig>>): Tra
 }
 
 function isRunningUnderCliTests(): boolean {
-  return process.env.NODE_ENV === 'test' || process.argv.some((a) => a.includes('test'));
+  return (
+    process.env.NODE_ENV === 'test' ||
+    process.argv.some(
+      (a) => a === '--test' || /(?:^|[\\/])tests[\\/]|\.test\.[cm]?[jt]s$/i.test(a)
+    )
+  );
 }
 
 function resolvePortalUrl(ctaPath?: string): string | null {
@@ -322,9 +328,14 @@ export async function sendClearanceEmail(
     });
     return { delivered: true, messageId: info.messageId };
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'SMTP delivery failed.';
-    console.warn('[Mailer] Failed to send email to', recipient, '-', message);
-    return { delivered: false, error: message };
+    const errObj = err as { code?: string; responseCode?: number; message?: string };
+    const details = [errObj?.code, errObj?.responseCode ? `SMTP ${errObj.responseCode}` : null]
+      .filter(Boolean)
+      .join(' / ');
+    const message = errObj?.message || 'SMTP delivery failed.';
+    const fullError = details ? `${message} (${details})` : message;
+    console.warn('[Mailer] Failed to send email to', recipient, '-', fullError);
+    return { delivered: false, error: fullError };
   }
 }
 

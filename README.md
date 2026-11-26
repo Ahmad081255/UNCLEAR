@@ -72,13 +72,15 @@ Default local development password for all seeded demo accounts: **`MivaClearanc
 # 1. Install Node dependencies
 npm install
 
-# 2. Copy environment configuration
+# 2. Copy environment configuration and fill in your secrets
+# Note: Google AI Studio Secrets are NEVER exported in ZIP/GitHub downloads.
+# Add your TiDB Cloud (TIDB_*) and Gmail App Password (SMTP_USER / SMTP_PASS) values in .env.
 cp .env.example .env
 
 # 3. Start full-stack server (API + React Vite frontend on http://localhost:3000)
 npm run dev
 
-# 4. Run automated end-to-end API integration tests
+# 4. Run automated unit, integration, and performance tests
 npm test
 ```
 
@@ -94,7 +96,7 @@ cd laravel-backend
 composer install
 cp .env.example .env
 php artisan key:generate
-# Edit .env with your MySQL credentials (DB_DATABASE=university_clearance, DB_USERNAME, DB_PASSWORD)
+# Edit .env with your MySQL and MAIL_* SMTP credentials
 
 # 3. Run MySQL migrations and seeders
 php artisan migrate --seed
@@ -110,6 +112,8 @@ Then configure Vite (`vite.config.ts`) or your reverse proxy to forward `/api/*`
 
 ---
 
-## 6. Known Limitations
-- **Environment Runtime:** PHP, Composer, and MySQL are not installed in the Google AI Studio container, so the `/laravel-backend` PHPUnit suite could not be executed inside this container; however, the equivalent Express + SQLite API integration suite (`tests/api.test.ts`) was executed and verified locally.
-- **Email Delivery:** Notifications are delivered in-app (`notifications` table); SMTP email dispatch is outside the current scope.
+## 6. Deployment & Email Checklist (After Exporting)
+- **Environment Secrets:** AI Studio Secrets are not included in exported archives or GitHub pushes. Set `SMTP_USER`, `SMTP_PASS` (16-character Gmail App Password), `SMTP_HOST="smtp.gmail.com"`, `SMTP_PORT="587"`, `SMTP_SECURE="false"`, `SMTP_FROM_EMAIL`, and `TIDB_*` in your `.env` or hosting provider's Environment Variables panel.
+- **Verify in Admin Dashboard:** Sign in as Admin, open **Reports & Settings**, check the **Email Notification Delivery** status badge, and click **Send Test Email** to confirm live delivery or view any SMTP error message.
+- **Outbound SMTP Ports on Cloud Hosts:** If your hosting provider blocks outbound port `587`, switch `SMTP_PORT="465"` and `SMTP_SECURE="true"` (or use an HTTPS transactional mail provider).
+- **Laravel PHPUnit Runtime:** PHP, Composer, and MySQL are not installed in the Google AI Studio sandbox, so the `/laravel-backend` PHPUnit suite should be run in a local/CI PHP 8.2+ environment.
