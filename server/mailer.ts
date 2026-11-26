@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import nodemailer, { type Transporter } from 'nodemailer';
 
 export interface EmailPayload {
@@ -67,6 +69,9 @@ function getSmtpConfig() {
   const secure = secureEnv === 'true' || secureEnv === '1' || port === 465;
   const fromEmail = process.env.SMTP_FROM_EMAIL?.trim() || user;
   const fromName = process.env.SMTP_FROM_NAME?.trim() || 'UniClear Clearance Portal';
+  const rejectUnauthorized =
+    process.env.SMTP_TLS_REJECT_UNAUTHORIZED?.trim().toLowerCase() !== 'false';
+  const caCertPath = process.env.SMTP_CA_CERT_PATH?.trim() || '';
 
   return {
     host,
@@ -76,6 +81,8 @@ function getSmtpConfig() {
     pass,
     fromEmail,
     fromName,
+    rejectUnauthorized,
+    caCertPath,
   };
 }
 
@@ -104,9 +111,17 @@ export function getMailerStatus(): {
 }
 
 function getTransporter(cfg: NonNullable<ReturnType<typeof getSmtpConfig>>): Transporter {
-  const key = `${cfg.host}:${cfg.port}:${cfg.secure}:${cfg.user}:${cfg.fromEmail}`;
+  const key = `${cfg.host}:${cfg.port}:${cfg.secure}:${cfg.user}:${cfg.fromEmail}:${cfg.rejectUnauthorized}:${cfg.caCertPath}`;
   if (cachedTransporter && cachedTransportKey === key) {
     return cachedTransporter;
+  }
+
+  let ca: string | undefined;
+  if (cfg.caCertPath) {
+    const resolved = path.resolve(process.cwd(), cfg.caCertPath);
+    if (fs.existsSync(resolved)) {
+      ca = fs.readFileSync(resolved, 'utf8');
+    }
   }
 
   cachedTransporter = nodemailer.createTransport({
@@ -116,6 +131,11 @@ function getTransporter(cfg: NonNullable<ReturnType<typeof getSmtpConfig>>): Tra
     auth: {
       user: cfg.user,
       pass: cfg.pass,
+    },
+    tls: {
+      rejectUnauthorized: cfg.rejectUnauthorized,
+      servername: cfg.host,
+      ...(ca ? { ca } : {}),
     },
     connectionTimeout: 8000,
     greetingTimeout: 8000,
@@ -333,7 +353,13 @@ export async function sendClearanceEmail(
       .filter(Boolean)
       .join(' / ');
     const message = errObj?.message || 'SMTP delivery failed.';
-    const fullError = details ? `${message} (${details})` : message;
+    const isSelfSigned =
+      /self[- ]signed certificate/i.test(message) || errObj?.code === 'SELF_SIGNED_CERT_IN_CHAIN';
+    const hint =
+      isSelfSigned && cfg.rejectUnauthorized
+        ? ' Hint: Antivirus Mail Shield or a local network proxy is intercepting TLS. Disable Mail SSL scanning or set SMTP_TLS_REJECT_UNAUTHORIZED="false" in .env for local testing.'
+        : '';
+    const fullError = (details ? `${message} (${details})` : message) + hint;
     console.warn('[Mailer] Failed to send email to', recipient, '-', fullError);
     return { delivered: false, error: fullError };
   }
